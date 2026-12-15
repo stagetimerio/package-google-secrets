@@ -18,19 +18,17 @@ export async function loadSecrets (options: Partial<GoogleSecretsConfig> = {}): 
     // Create SecretManager instance
     const secretManager = new SecretManager(config)
 
-    // Apply timeout if specified
     if (config.timeout) {
       logger.debug(`Setting timeout for secret loading: ${config.timeout}ms`)
-      const secrets = await withTimeout(
-        secretManager.loadSecrets(),
-        config.timeout,
-        `Secret loading timed out after ${config.timeout}ms`
-      )
-      logger.info(`Loaded ${Object.keys(secrets).length} secrets: ${Object.keys(secrets).join(', ')}`)
     }
-
-    // Load secrets without timeout
-    return await secretManager.loadSecrets()
+    // withTimeout is a no-op when timeout is falsy
+    const secrets = await withTimeout(
+      secretManager.loadSecrets(),
+      config.timeout ?? 0,
+      `Secret loading timed out after ${config.timeout}ms`
+    )
+    logger.info(`Loaded ${Object.keys(secrets).length} secrets: ${Object.keys(secrets).join(', ')}`)
+    return secrets
   } catch (error) {
     logger.error(`Error loading secrets: ${error instanceof Error ? error.message : String(error)}`)
     throw error
