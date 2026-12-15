@@ -1,8 +1,34 @@
 # @stagetimerio/google-secrets
 
-Load secrets from Google Cloud Secret Manager into environment variables, similar to how `dotenv` works. 
+[![npm](https://img.shields.io/npm/v/@stagetimerio/google-secrets)](https://www.npmjs.com/package/@stagetimerio/google-secrets)
 
-This package also automatically sets the Google Cloud project ID as `GOOGLE_PROJECT_ID` in your environment variables.
+Load secrets from [Google Cloud Secret Manager](https://cloud.google.com/security/secret-manager) into `process.env`, the same way [`dotenv`](https://github.com/motdotla/dotenv) loads a `.env` file.
+
+Instead of keeping API keys and passwords in `.env` files on every machine, you store them once in Secret Manager. Your app reads them at startup and uses them as normal environment variables. Your app code does not change.
+
+```bash
+node -r @stagetimerio/google-secrets/load app.js
+```
+
+```js
+// app.js
+console.log(process.env.DATABASE_PASSWORD) // value from Secret Manager
+```
+
+## Features
+
+- **Drop-in for dotenv**: preload with `-r` / `--import`, or call `loadSecrets()` from code.
+- **Works with dotenv**: existing env vars are kept by default, so local `.env` values win.
+- **Load all or some**: load every secret in the project, or only the ones you list.
+- **Parallel and bounded**: secrets are fetched concurrently, with a timeout so startup can't hang.
+- **Sets `GOOGLE_PROJECT_ID`**: the detected Google Cloud project ID is always exported.
+- **ESM and CommonJS**, with TypeScript types.
+
+## Requirements
+
+- Node.js 24 or newer
+- A Google Cloud project with the Secret Manager API enabled
+- Google Cloud credentials (see [Authentication](#authentication))
 
 ## Installation
 
@@ -10,180 +36,165 @@ This package also automatically sets the Google Cloud project ID as `GOOGLE_PROJ
 npm install @stagetimerio/google-secrets
 ```
 
-## Basic Usage
+## Quick start
 
-```javascript
-// Programmatic usage
-import { loadSecrets } from '@stagetimerio/google-secrets';
+1. Create a secret in your project:
 
-async function start() {
-  // Load secrets into process.env
-  await loadSecrets();
-  
-  // Load specific secrets with a prefix
-  await loadSecrets({
-    secretKeys: ['GITHUB_TOKEN', 'DATABASE_URL'],
-    prefix: 'VITE_'
-  });
-  
-  // Now you can use process.env.SECRET_NAME
-  console.log(process.env.MY_SECRET);
-  console.log(process.env.VITE_GITHUB_TOKEN);
-  
-  // You can also access the Google project ID
-  console.log(process.env.GOOGLE_PROJECT_ID);
-}
-```
+   ```bash
+   echo -n "s3cr3t" | gcloud secrets create DATABASE_PASSWORD --data-file=-
+   ```
 
-### Preloading with `-r` Flag
+2. Authenticate locally:
+
+   ```bash
+   gcloud auth application-default login
+   ```
+
+3. Run your app with the loader:
+
+   ```bash
+   node -r @stagetimerio/google-secrets/load app.js
+   ```
+
+`process.env.DATABASE_PASSWORD` is now `"s3cr3t"`. The secret name becomes the environment variable name, and the latest version of each secret is used.
+
+## Usage
+
+### Preload from the command line
+
+This is the easiest option. Secrets are loaded before any of your code runs.
 
 ```bash
-# Load all secrets from the default project
-# This will automatically fetch all available secrets in the project
+# CommonJS
 node -r @stagetimerio/google-secrets/load app.js
 
-# Specify secrets to load via environment variable
-GOOGLE_SECRETS_KEYS=API_KEY,DATABASE_PASSWORD node -r @stagetimerio/google-secrets/load app.js
+# ES modules
+node --import @stagetimerio/google-secrets/load app.js
 
-# Use a JSON file to specify secrets
-GOOGLE_SECRETS_KEYS_FILE=./secrets.json node -r @stagetimerio/google-secrets/load app.js
-
-# Add a prefix to all loaded environment variables
-GOOGLE_SECRETS_PREFIX=VITE_ GOOGLE_SECRETS_KEYS=GITHUB_TOKEN,API_KEY node -r @stagetimerio/google-secrets/load app.js
-# Results in: VITE_GITHUB_TOKEN and VITE_API_KEY
-
-# Override existing environment variables (default behavior preserves existing ones)
-GOOGLE_SECRETS_OVERRIDE_EXISTING=true node -r @stagetimerio/google-secrets/load app.js
-
-# Enable debug output
-GOOGLE_SECRETS_DEBUG=true node -r @stagetimerio/google-secrets/load app.js
-```
-
-### With dotenv
-
-```bash
-# Load .env first, then Google secrets
+# Together with dotenv: .env loads first, and its values win
 node -r dotenv/config -r @stagetimerio/google-secrets/load app.js
 ```
 
-## Configuration File
-
-By default, the package will look for a `google-secrets.config.json` file in the current directory and parent directories (similar to how ESLint finds `.eslintrc`). This allows you to specify which secrets to load without setting environment variables.
-
-Example `google-secrets.config.json`:
-
-```json
-[
-  "API_KEY",
-  "DATABASE_PASSWORD",
-  "JWT_SECRET"
-]
-```
-
-Or with a `secrets` property:
+Use it in `package.json` scripts the same way:
 
 ```json
 {
-  "secrets": [
-    "API_KEY",
-    "DATABASE_PASSWORD",
-    "JWT_SECRET"
-  ],
+  "scripts": {
+    "start": "node -r @stagetimerio/google-secrets/load server.js",
+    "dev": "nodemon -r dotenv/config -r @stagetimerio/google-secrets/load server.js"
+  }
+}
+```
+
+The preloader is configured with [environment variables](#configuration-reference):
+
+```bash
+# Load only specific secrets
+GOOGLE_SECRETS_KEYS=API_KEY,DATABASE_PASSWORD node -r @stagetimerio/google-secrets/load app.js
+
+# Prefix every variable: API_KEY becomes VITE_API_KEY
+GOOGLE_SECRETS_PREFIX=VITE_ node -r @stagetimerio/google-secrets/load app.js
+
+# Show what is being loaded
+GOOGLE_SECRETS_DEBUG=true node -r @stagetimerio/google-secrets/load app.js
+```
+
+> Node's `-r` flag can't wait for async work, so the preloader fetches secrets in a short-lived child process and blocks until it is done. If loading fails, an error is logged and your app still starts.
+
+### Load from code
+
+```js
+import { loadSecrets } from '@stagetimerio/google-secrets'
+// or: const { loadSecrets } = require('@stagetimerio/google-secrets')
+
+await loadSecrets()
+
+// Or with options
+const secrets = await loadSecrets({
+  secretKeys: ['API_KEY', 'DATABASE_URL'],
+  prefix: 'VITE_',
+})
+
+console.log(process.env.VITE_API_KEY)
+console.log(secrets.GOOGLE_PROJECT_ID)
+```
+
+`loadSecrets()` sets the values on `process.env` and also returns them as an object. Unlike the preloader, it throws if loading fails.
+
+## Choosing which secrets to load
+
+The first match wins:
+
+1. `secretKeys` option, or the `GOOGLE_SECRETS_KEYS` env var (comma-separated)
+2. `secretKeysFile` option, or the `GOOGLE_SECRETS_KEYS_FILE` env var (path to a JSON file)
+3. A `google-secrets.config.json` file in the current directory or any parent directory
+4. Otherwise, **every secret in the project** is loaded
+
+Loading every secret is convenient for small projects. For anything shared, list your secrets explicitly so your app only gets what it needs.
+
+### Config file
+
+Put a `google-secrets.config.json` next to your `package.json`:
+
+```json
+["API_KEY", "DATABASE_PASSWORD", "JWT_SECRET"]
+```
+
+Or use the object form to set more options:
+
+```json
+{
+  "secrets": ["API_KEY", "DATABASE_PASSWORD", "JWT_SECRET"],
   "prefix": "VITE_",
   "overrideExisting": true
 }
 ```
 
-### Configuration Priority
+The file only lists secret **names**. It holds no secret values, so it is safe to commit.
 
-The package uses the following priority when determining which secrets to load:
+## Configuration reference
 
-1. `GOOGLE_SECRETS_KEYS` environment variable (comma-separated list)
-2. `GOOGLE_SECRETS_KEYS_FILE` environment variable (path to a JSON file)
-3. Auto-discovered `google-secrets.config.json` file
-4. If none of the above are found, all available secrets from the project are loaded
+| Option (code)        | Env var                            | Config file        | Default | Description |
+| -------------------- | ---------------------------------- | ------------------ | ------- | ----------- |
+| `secretKeys`         | `GOOGLE_SECRETS_KEYS`              | `secrets`          | all     | Secret names to load |
+| `secretKeysFile`     | `GOOGLE_SECRETS_KEYS_FILE`         | –                  | –       | Path to a JSON file with secret names |
+| `prefix`             | `GOOGLE_SECRETS_PREFIX`            | `prefix`           | –       | Prefix added to every variable name |
+| `overrideExisting`   | `GOOGLE_SECRETS_OVERRIDE_EXISTING` | `overrideExisting` | `false` | Replace env vars that are already set |
+| `timeout`            | `GOOGLE_SECRETS_TIMEOUT`           | –                  | `5000`  | Max time to load secrets, in ms |
+| `autoDiscoverConfig` | `GOOGLE_SECRETS_AUTO_DISCOVER`     | –                  | `true`  | Look for `google-secrets.config.json` |
+| `debug`              | `GOOGLE_SECRETS_DEBUG`             | –                  | `false` | Log what is happening |
 
-## Technical Details
-
-### Child Process Architecture
-
-The package uses a child process to load secrets when used with the `-r` flag. This approach is necessary because Node.js's `-r` flag mechanism expects synchronous module loading, but accessing the Secret Manager API requires asynchronous operations.
-
-By spawning a separate child process, we can perform asynchronous API calls and then wait for them to complete before continuing with the main application execution.
-
-### Google Project ID
-
-The package automatically sets the Google Cloud project ID as an environment variable `GOOGLE_PROJECT_ID`. This is determined from the authentication client and is always set, regardless of whether any secrets are loaded.
-
-## Configuration Options
-
-### **Secret Keys**
-Config file: `secrets`
-Env Var: `GOOGLE_SECRETS_KEYS`
-Possible values: Array of secret names or comma-separated string
-Default: `undefined` (loads all secrets)
-
-### **Secret Keys File**
-Config file: N/A
-Env Var: `GOOGLE_SECRETS_KEYS_FILE`
-Possible values: Path to JSON file
-Default: `undefined`
-
-### **Prefix**
-Config file: `prefix`
-Env Var: `GOOGLE_SECRETS_PREFIX`
-Possible values: Any string
-Default: `undefined`
-
-### **Debug Mode**
-Config file: N/A
-Env Var: `GOOGLE_SECRETS_DEBUG`
-Possible values: `true`, `false`
-Default: `false`
-
-### **Timeout**
-Config file: N/A
-Env Var: `GOOGLE_SECRETS_TIMEOUT`
-Possible values: Number (milliseconds)
-Default: `5000`
-
-### **Override Existing**
-Config file: `overrideExisting`
-Env Var: `GOOGLE_SECRETS_OVERRIDE_EXISTING`
-Possible values: `true`, `false`
-Default: `false`
-Description: When set to `true`, will override existing environment variables with loaded secrets. When `false` (default), existing environment variables are preserved.
-
-### **Auto Discover Config**
-Config file: N/A
-Env Var: `GOOGLE_SECRETS_AUTO_DISCOVER`
-Possible values: `true`, `false`
-Default: `true`
-
-### Configuration Priority
-
-Programmatic options > Environment variables > Config file > Defaults
+Precedence: code options > env vars > config file > defaults.
 
 ## Authentication
 
-This package uses Google Cloud authentication. The simplest way to authenticate is by setting the `GOOGLE_APPLICATION_CREDENTIALS` environment variable to point to your service account key file.
+Credentials are found by Google's standard [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials). The project ID comes from those credentials.
 
-In cloud environments (like Google Cloud Run or GCP Compute Engine), authentication typically happens automatically.
+- **Local development**: run `gcloud auth application-default login`, or set `GOOGLE_APPLICATION_CREDENTIALS` to the path of a service account key file.
+- **Google Cloud** (Cloud Run, Cloud Functions, GKE, Compute Engine): it works automatically with the attached service account.
+- **Elsewhere** (other clouds, CI): set `GOOGLE_APPLICATION_CREDENTIALS`, or use [workload identity federation](https://cloud.google.com/iam/docs/workload-identity-federation).
 
-## Example: Package Integration
+### Permissions
 
-Your scripts in `package.json` might look like:
+The identity needs:
 
-```json
-"scripts": {
-  "dev": "cross-env TZ='UTC' PORT=3000 SERVER_ID=local-3000 nodemon -r dotenv/config -r @stagetimerio/google-secrets/load --ignore 'scripts/*' --stack-trace-limit=20 --experimental-specifier-resolution=node _server.web.js"
-}
-```
+- `roles/secretmanager.secretAccessor`, to read secret values
+- `secretmanager.secrets.list` (for example `roles/secretmanager.viewer`), only if you load all secrets without listing them
+
+## FAQ
+
+**Does it replace dotenv?**
+It can, but it works best alongside it. Keep local overrides in `.env` and shared secrets in Secret Manager. Load dotenv first and its values are kept.
+
+**Which secret version is used?**
+Always `latest`.
+
+**What happens if a secret is missing?**
+The error is logged and the other secrets still load.
+
+**Does it work in the browser?**
+No. It is for Node.js only.
 
 ## License
 
-ISC
-
-## Issues with Dependencies
-
-- rimraf: v6 only supports Node 22
+[ISC](./LICENSE)

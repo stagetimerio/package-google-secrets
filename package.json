@@ -4,6 +4,14 @@
   "description": "Load secrets from Google Cloud Secret Manager into environment variables, similar to dotenv",
   "license": "ISC",
   "author": "Lukas Hermann <hey@lukashermann.dev>",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/stagetimerio/package-google-secrets.git"
+  },
+  "homepage": "https://github.com/stagetimerio/package-google-secrets#readme",
+  "bugs": {
+    "url": "https://github.com/stagetimerio/package-google-secrets/issues"
+  },
   "type": "module",
   "main": "./dist/index.cjs",
   "module": "./dist/index.mjs",
@@ -30,17 +38,16 @@
       }
     }
   },
-  "directories": {
-    "doc": "docs"
-  },
   "scripts": {
     "build": "tsdown",
     "typecheck": "tsc --noEmit",
-    "test": "vitest"
+    "test": "vitest",
+    "prepublishOnly": "npm run typecheck && vitest run && npm run build"
   },
   "files": [
     "dist",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "keywords": [
     "google cloud",
@@ -65,5 +72,9 @@
     "rolldown": {
       "typescript": "$typescript"
     }
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
   }
 }

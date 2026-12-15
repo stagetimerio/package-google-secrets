@@ -1,6 +1,6 @@
-# CLAUDE.md
+# AGENTS.md
 
-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+Guidance for AI coding agents working in this repository.
 
 ## Project Overview
 
@@ -90,9 +90,6 @@ node -r ./dist/load.cjs -e 'console.log("Config file OK:", Boolean(process.env.S
 rm google-secrets.config.json
 ```
 
-The stagetimer-dev service account key is at:
-`~/htdocs/stagetimer/.secrets/stagetimer-dev-firebase-adminsdk-ml4xv-537a7335b5.json`
-
 ## Key Environment Variables
 
 Configuration via environment variables (all optional):
@@ -103,7 +100,8 @@ Configuration via environment variables (all optional):
 | `GOOGLE_SECRETS_KEYS_FILE` | Path to JSON file with secret names | None |
 | `GOOGLE_SECRETS_DEBUG` | Enable debug logging | `false` |
 | `GOOGLE_SECRETS_TIMEOUT` | Timeout in milliseconds | `5000` |
-| `GOOGLE_SECRETS_PRESERVE_EXISTING` | Don't override existing env vars | `true` |
+| `GOOGLE_SECRETS_OVERRIDE_EXISTING` | Override existing env vars | `false` |
+| `GOOGLE_SECRETS_PREFIX` | Prefix added to every env var name | None |
 | `GOOGLE_SECRETS_AUTO_DISCOVER` | Search for config files | `true` |
 
 ## Usage Patterns
@@ -183,9 +181,18 @@ node -r dotenv/config -r @stagetimerio/google-secrets/load app.js
 - `typescript` - TypeScript compiler (type-checking only, tsdown handles compilation)
 - `vitest` - Test runner
 
-## Integration with Larger Stagetimer Project
+## Releasing
 
-This package is part of the Stagetimer monorepo and is used across multiple components:
-- Server applications use it to load database credentials and API keys
-- Cloud Functions use it for configuration management
-- Provides consistent secret management across all environments
+Published to the public npm registry (`registry.npmjs.org`) **manually**. The `publish-github-registry.yml` workflow is a manual-only (`workflow_dispatch`) legacy publish to GitHub Packages; it is not part of the normal release.
+
+```bash
+npm version patch   # or minor / major
+npm publish         # prepublishOnly runs typecheck, tests and build
+git push --follow-tags
+```
+
+`publishConfig` in `package.json` pins the registry and public access, so a local `.npmrc` scope mapping can't redirect the publish.
+
+## Public Repository
+
+This repo and package are public. Never commit credentials, service account keys, project IDs or internal paths. Use placeholders such as `/path/to/service-account-key.json` in docs and examples.

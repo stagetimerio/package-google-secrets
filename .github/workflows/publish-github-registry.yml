@@ -1,8 +1,7 @@
-name: Publish Package
+name: Publish to GitHub Packages Registry
 
+# Manual only. The primary release is a manual `npm publish` to registry.npmjs.org.
 on:
-  push:
-    tags: ['*']
   workflow_dispatch:
 
 env:
@@ -84,7 +83,11 @@ jobs:
           registry-url: https://npm.pkg.github.com/
           scope: '@stagetimerio'
 
+      # package.json publishConfig pins npmjs; point it at GitHub Packages for this run.
+      # Scripts are skipped: dist was built and tested in the previous jobs.
       - name: Publish Package
-        run: npm publish
+        run: |
+          npm pkg set publishConfig.registry=https://npm.pkg.github.com/
+          npm publish --ignore-scripts
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
